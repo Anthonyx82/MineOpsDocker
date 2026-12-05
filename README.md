@@ -120,10 +120,25 @@ un plugin de login (p. ej. en Velocity) si tus servidores son públicos.
 
 ## Desplegar con Portainer (stacks desde Git)
 
-Cada carpeta es un stack independiente: *Add stack → Repository*, este repo, y como *Compose path*
-`velocity/docker-compose.yml`, `pterodactyl/panel/docker-compose.yml`, `pterodactyl/wings/docker-compose.yml` o
-`dynmap-web/docker-compose.yml`. Copia como **variables del stack** las de tu `.env` y añade
-`MINEOPS_DIR=/ruta/absoluta/de/un/clon/del/repo` (Portainer CE no admite rutas relativas en stacks de Git).
+Cada carpeta es un stack independiente. Crea uno por carpeta, en este orden:
+
+| Stack | Compose path |
+|---|---|
+| `velocity` | `velocity/docker-compose.yml` |
+| `pterodactyl-panel` | `pterodactyl/panel/docker-compose.yml` |
+| `pterodactyl-wings` | `pterodactyl/wings/docker-compose.yml` |
+| `dynmap-web` | `dynmap-web/docker-compose.yml` |
+
+1. En el host: `git clone` de este repo en una ruta fija (p. ej. `/opt/MineOpsDocker`) y `./mineops.sh init`
+   (carpetas de datos, redes y `.env`).
+2. Portainer → **Stacks → Add stack** → *Build method* **Repository**.
+3. **Source** → *Create new source* (la primera vez) con `https://github.com/Anthonyx82/MineOpsDocker` (o tu fork).
+4. **Repository reference** `refs/heads/main` y **Compose path** de la tabla.
+5. **Environment variables** → *Load variables from .env file* (sube tu `.env`) y añade
+   `MINEOPS_DIR=/opt/MineOpsDocker` (Portainer CE no admite rutas relativas en stacks de Git).
+6. **Deploy the stack**. Para actualizar: *Pull and redeploy*. Los datos viven en `MC_DATA`, fuera del repo.
+
+Guía con capturas: https://www.web82.es/html/SysAdmin/mineopsdocker.html#portainer
 
 ## Datos y copias de seguridad
 
