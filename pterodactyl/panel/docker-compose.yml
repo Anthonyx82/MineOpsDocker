@@ -1,0 +1,59 @@
+# Panel de Pterodactyl (web para crear y gestionar servidores de Minecraft) + MariaDB + Redis, detrás de Traefik.
+name: pterodactyl-panel
+services:
+  db:
+    image: mariadb:latest
+    container_name: pterodactyl-db
+    restart: always
+    environment:
+      MYSQL_DATABASE: pterodactyl
+      MYSQL_USER: ptero
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Define DB_PASSWORD en .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Define MYSQL_ROOT_PASSWORD en .env}
+      MARIADB_AUTO_UPGRADE: "1"        # adapta las tablas internas solo al cambiar de versión de MariaDB
+    volumes:
+      - ${MC_DATA:-/opt/mineops}/pterodactyl/panel/mariadb:/var/lib/mysql
+    command: --default-authentication-plugin=mysql_native_password
+    networks: [web]
+
+  redis:
+    image: redis:alpine
+    container_name: pterodactyl-redis
+    restart: always
+    networks: [web]
+
+  panel:
+    image: ghcr.io/pterodactyl/panel:${PANEL_VERSION:-v1.15.3}
+    container_name: pterodactyl-panel
+    restart: always
+    environment:
+      APP_URL: https://${PANEL_DOMAIN:-panel.example.com}
+      APP_TIMEZONE: ${TZ:-Europe/Madrid}
+      DB_CLIENT: /usr/bin/mariadb
+      DB_HOST: pterodactyl-db
+      DB_PORT: 3306
+      DB_DATABASE: pterodactyl
+      DB_USERNAME: ptero
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_SSLMODE: disable
+      REDIS_HOST: pterodactyl-redis
+      CACHE_DRIVER: redis
+      SESSION_DRIVER: redis
+      QUEUE_DRIVER: redis
+    volumes:
+      # /app/var guarda el .env de Laravel (APP_KEY, se genera solo el primer día). ¡Haz copia de esta carpeta!
+      - ${MC_DATA:-/opt/mineops}/pterodactyl/panel/app:/app/var
+    depends_on: [db, redis]
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=${TRAEFIK_NETWORK:-web}"
+      - "traefik.http.routers.pterodactyl.rule=Host(`${PANEL_DOMAIN:-panel.example.com}`)"
+      - "traefik.http.routers.pterodactyl.entrypoints=websecure"
+      - "traefik.http.routers.pterodactyl.tls.certresolver=${TRAEFIK_CERTRESOLVER:-myresolver}"
+      - "traefik.http.services.pterodactyl.loadbalancer.server.port=80"
+    networks: [web]
+
+networks:
+  web:
+    external: true
+    name: ${TRAEFIK_NETWORK:-web}

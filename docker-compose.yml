@@ -1,0 +1,12 @@
+# Todo el stack de una vez:  docker compose up -d   (tras ./mineops.sh init)
+# Cada parte también funciona sola (y así se despliega en Portainer): velocity/, pterodactyl/panel/,
+# pterodactyl/wings/ y dynmap-web/ tienen su propio docker-compose.yml.
+include:
+  - path: velocity/docker-compose.yml
+    env_file: .env
+  - path: pterodactyl/panel/docker-compose.yml
+    env_file: .env
+  - path: pterodactyl/wings/docker-compose.yml
+    env_file: .env
+  - path: dynmap-web/docker-compose.yml
+    env_file: .env

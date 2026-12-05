@@ -1,0 +1,25 @@
+#!/usr/bin/env python3
+"""dynmap-cache — mientras Dynmap responde, guarda su configuración y el estado de cada mundo (sin jugadores) en
+DYNMAP_CACHE_DIR para que el mapa funcione con el servidor apagado. Si Dynmap no responde no toca nada.
+Ejecutar cada 30 s (extras/systemd/mineops-dynmap-cache.timer)."""
+import json, os, re, sys, urllib.request
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import _env
+E = _env.load(); B = E.get("DYNMAP_URL", "http://172.24.0.1:8123"); C = E.get("DYNMAP_CACHE_DIR", "/opt/mineops/dynmap-cache")
+def get(p):
+    with urllib.request.urlopen(B + p, timeout=4) as r: return r.read()
+def put(name, data):
+    os.makedirs(C, exist_ok=True); t = os.path.join(C, "." + name + ".tmp")
+    with open(t, "wb") as f: f.write(data)
+    os.chmod(t, 0o644); os.replace(t, os.path.join(C, name))
+try: cfg = json.loads(get("/up/configuration"))
+except Exception: raise SystemExit(0)
+cfg["title"] = (cfg.get("title") or "Mapa").split(" · ")[0] + " · servidor apagado (mapa guardado)"
+put("configuration.json", json.dumps(cfg).encode())
+try: put("config.js", get("/standalone/config.js"))
+except Exception: pass
+for w in cfg.get("worlds", []):
+    n = w.get("name", "")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", n): continue
+    try: u = json.loads(get("/up/world/%s/0" % n))
+    except Exception: continue
+    u.update({"players": [], "currentcount": 0, "updates": []}); put("world_%s.json" % n, json.dumps(u).encode())

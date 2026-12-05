@@ -1,0 +1,35 @@
+# Wings: demonio de Pterodactyl que crea los contenedores de cada servidor de Minecraft.
+# Necesita ${MC_DATA}/pterodactyl/wings/config.yml (lo genera el panel al crear el nodo: ./mineops.sh wings-config).
+name: pterodactyl-wings
+services:
+  wings:
+    image: ghcr.io/pterodactyl/wings:${WINGS_VERSION:-v1.13.6}
+    container_name: pterodactyl-wings
+    restart: always
+    environment:
+      TZ: ${TZ:-Europe/Madrid}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # logs de los contenedores (misma ruta dentro y fuera)
+      - ${DOCKER_DATA_ROOT:-/var/lib/docker}/containers:${DOCKER_DATA_ROOT:-/var/lib/docker}/containers:ro
+      - ${MC_DATA:-/opt/mineops}/pterodactyl/wings/config.yml:/etc/pterodactyl/config.yml   # contiene el token del nodo
+      # datos de los servidores: MISMA ruta dentro y fuera (wings se la pasa a Docker tal cual)
+      - ${MC_DATA:-/opt/mineops}/servers:${MC_DATA:-/opt/mineops}/servers
+      - /var/log/pterodactyl:/var/log/pterodactyl
+      - /tmp/pterodactyl/:/tmp/pterodactyl/
+      - /run/wings:/run/wings            # wings >= 1.12: machine-id de cada servidor
+    ports:
+      - "${WINGS_SFTP_BIND:-127.0.0.1}:2022:2022"   # SFTP de los servidores (no lo abras a Internet)
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=${TRAEFIK_NETWORK:-web}"
+      - "traefik.http.routers.wings.rule=Host(`${WINGS_DOMAIN:-wings.example.com}`)"
+      - "traefik.http.routers.wings.entrypoints=websecure"
+      - "traefik.http.routers.wings.tls.certresolver=${TRAEFIK_CERTRESOLVER:-myresolver}"
+      - "traefik.http.services.wings.loadbalancer.server.port=443"
+    networks: [web]
+
+networks:
+  web:
+    external: true
+    name: ${TRAEFIK_NETWORK:-web}

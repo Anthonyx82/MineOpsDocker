@@ -1,0 +1,36 @@
+# Velocity: proxy de Minecraft. ÚNICO puerto abierto al exterior (25565).
+# Reparte a cada jugador al servidor que toca según el dominio con el que entra (forced hosts).
+# Primer arranque automático: descarga el .jar, crea velocity.toml desde el ejemplo y genera forwarding.secret.
+name: velocity
+services:
+  velocity:
+    image: eclipse-temurin:25-jdk
+    container_name: velocity
+    restart: unless-stopped
+    working_dir: /minecraft
+    environment:
+      VELOCITY_JAR: ${VELOCITY_JAR:-velocity-4.3.1-45.jar}
+      VELOCITY_URL: ${VELOCITY_URL:-https://fill-data.papermc.io/v1/objects/0844bcabdcdb4f5b875906fd4c3365bc1bb76918e42bc595ed88ad195258dd75/velocity-4.3.1-45.jar}
+      VELOCITY_JAVA_OPTS: ${VELOCITY_JAVA_OPTS:--Xms1G -Xmx1G -XX:+UseG1GC}
+    volumes:
+      - ${MC_DATA:-/opt/mineops}/velocity:/minecraft          # datos: jar, velocity.toml, forwarding.secret, plugins
+      - ${MINEOPS_DIR:-..}/velocity:/mineops:ro                # este repo: velocity.toml.example y Download.java
+    ports:
+      - "${VELOCITY_PORT:-25565}:25565"
+    networks: [mc]
+    # stdin = FIFO .console: desde el host se mandan comandos sin reiniciar:  echo "velocity reload" > .console
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        [ -s "$$VELOCITY_JAR" ] || java /mineops/Download.java "$$VELOCITY_URL" "$$VELOCITY_JAR"
+        [ -f velocity.toml ] || cp /mineops/velocity.toml.example velocity.toml
+        [ -s forwarding.secret ] || { tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32 > forwarding.secret; }
+        rm -f .console && mkfifo .console && (sleep infinity > .console &)
+        exec java $$VELOCITY_JAVA_OPTS -Dvelocity.max-known-packs=512 -jar "$$VELOCITY_JAR" < .console
+
+networks:
+  mc:
+    external: true
+    name: ${MC_NETWORK:-mineops}

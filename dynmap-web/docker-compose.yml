@@ -1,0 +1,41 @@
+# Mapa Dynmap siempre disponible por HTTPS (también con el servidor de Minecraft apagado).
+# nginx sirve las teselas en solo lectura y pasa los datos en vivo al Dynmap interno (172.24.0.1:8123);
+# si el servidor está apagado responde con la última copia de DYNMAP_CACHE_DIR (extras/dynmap-cache).
+name: dynmap-web
+services:
+  dynmap-web:
+    image: nginx:stable-alpine
+    container_name: dynmap-web
+    restart: unless-stopped
+    networks: [web, mc]
+    volumes:
+      - ${DYNMAP_WEB_DIR:-/opt/mineops/dynmap-placeholder}:/web:ro
+      - ${DYNMAP_CACHE_DIR:-/opt/mineops/dynmap-cache}:/cache:ro
+      - ${MINEOPS_DIR:-..}/dynmap-web/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${MINEOPS_DIR:-..}/dynmap-web/live.inc:/etc/nginx/conf.d/live.inc:ro
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=${TRAEFIK_NETWORK:-web}"
+      - "traefik.http.routers.dynmap.rule=Host(`${MC_DOMAIN:-example.com}`)"
+      - "traefik.http.routers.dynmap.entrypoints=websecure"
+      - "traefik.http.routers.dynmap.tls.certresolver=${TRAEFIK_CERTRESOLVER:-myresolver}"
+      - "traefik.http.routers.dynmap.service=dynmap"
+      - "traefik.http.routers.dynmap-mapa.rule=Host(`${MAP_DOMAIN:-mapa.example.com}`)"
+      - "traefik.http.routers.dynmap-mapa.entrypoints=websecure"
+      - "traefik.http.routers.dynmap-mapa.tls.certresolver=${TRAEFIK_CERTRESOLVER:-myresolver}"
+      - "traefik.http.routers.dynmap-mapa.service=dynmap"
+      - "traefik.http.routers.dynmap-http.rule=Host(`${MAP_DOMAIN:-mapa.example.com}`) || Host(`${MC_DOMAIN:-example.com}`)"
+      - "traefik.http.routers.dynmap-http.entrypoints=web"
+      - "traefik.http.routers.dynmap-http.middlewares=dynmap-https"
+      - "traefik.http.routers.dynmap-http.service=dynmap"
+      - "traefik.http.middlewares.dynmap-https.redirectscheme.scheme=https"
+      - "traefik.http.middlewares.dynmap-https.redirectscheme.permanent=true"
+      - "traefik.http.services.dynmap.loadbalancer.server.port=80"
+
+networks:
+  web:
+    external: true
+    name: ${TRAEFIK_NETWORK:-web}
+  mc:
+    external: true
+    name: ${MC_NETWORK:-mineops}

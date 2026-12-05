@@ -1,0 +1,6 @@
+[Unit]
+Description=MineOpsDocker: copia del estado de Dynmap para el mapa con el servidor apagado
+[Service]
+Type=oneshot
+# Ajusta la ruta del repositorio:
+ExecStart=/usr/bin/python3 /opt/MineOpsDocker/extras/dynmap-cache

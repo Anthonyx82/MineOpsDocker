@@ -1,0 +1,7 @@
+[Unit]
+Description=MineOpsDocker: publicar servidores de Pterodactyl en Velocity (y DNS)
+After=docker.service
+[Service]
+Type=oneshot
+# Ajusta la ruta del repositorio:
+ExecStart=/usr/bin/python3 /opt/MineOpsDocker/extras/ptero-autodns

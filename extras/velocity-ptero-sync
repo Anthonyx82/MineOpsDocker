@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""velocity-ptero-sync — recibe por stdin JSON {"slug": puerto, ...} y mantiene en velocity.toml un bloque AUTOMÁTICO:
+    [servers]       ptero-<slug> = "172.24.0.1:<puerto>"
+    [forced-hosts]  "<slug>.<MC_DOMAIN>" = ["ptero-<slug>"]
+Solo reescribe lo que hay entre las marcas `# >>> ptero-sync` / `# <<< ptero-sync`; nunca toca tus servidores
+fijos. Valida el TOML, guarda copia y hace `velocity reload` por la consola FIFO (sin reiniciar Velocity).
+Ejemplo:  echo '{"survival": 25580}' | sudo ./velocity-ptero-sync     Salida: OK | SIN CAMBIOS | ERROR ..."""
+import json, os, re, shutil, subprocess, sys, time, tomllib
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import _env
+E = _env.load()
+V = os.path.join(E.get("MC_DATA", "/opt/mineops"), "velocity"); F = V + "/velocity.toml"
+GW = E.get("MC_GATEWAY", "172.24.0.1"); ZONE = E.get("MC_DOMAIN", "example.com")
+PMIN, PMAX = int(E.get("PTERO_PORT_MIN", 25580)), int(E.get("PTERO_PORT_MAX", 25609))
+PREV = "/var/lib/mineops/velocity.toml.prev"
+B, END = "# >>> ptero-sync (automático: velocity-ptero-sync, no editar a mano)", "# <<< ptero-sync"
+try:
+    want = json.load(sys.stdin)
+    assert isinstance(want, dict) and len(want) <= 200
+    for k, v in want.items():
+        assert re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?", k), "slug inválido: %r" % k
+        assert isinstance(v, int) and PMIN <= v <= PMAX, "puerto fuera de rango: %r" % v
+except Exception as e:
+    print("ERROR entrada:", e); sys.exit(2)
+src = open(F).read()
+strip = lambda t: re.sub(r"\n?[ \t]*%s.*?%s[ \t]*\n?" % (re.escape(B), re.escape(END)), "\n", t, flags=re.S)
+base = strip(src); cfg = tomllib.loads(base)
+manual = set(cfg.get("servers", {})) - {"try"}; manual_hosts = set(cfg.get("forced-hosts", {}))
+srv = "".join('\tptero-%s = "%s:%d"\n' % (k, GW, v) for k, v in sorted(want.items()) if "ptero-" + k not in manual)
+fh = "".join('\t"%s.%s" = ["ptero-%s"]\n' % (k, ZONE, k) for k, v in sorted(want.items()) if "%s.%s" % (k, ZONE) not in manual_hosts)
+blk = lambda body: "\t%s\n%s\t%s\n" % (B, body, END)
+m = re.search(r"^\[servers\][ \t]*\n", base, re.M); t = re.search(r"^[ \t]*try\s*=", base[m.end():], re.M)
+assert m and t, "no encuentro [servers] / try en velocity.toml"
+pos = m.end() + t.start(); new = base[:pos] + blk(srv) + base[pos:]
+m = re.search(r"^\[forced-hosts\][ \t]*\n", new, re.M); assert m, "no encuentro [forced-hosts]"
+new = re.sub(r"\n{3,}", "\n\n", new[:m.end()] + blk(fh) + new[m.end():])
+chk = tomllib.loads(new)
+for k in manual: assert chk["servers"][k] == cfg["servers"][k], "se alteraría " + k
+if new == src: print("SIN CAMBIOS"); sys.exit(0)
+os.makedirs(os.path.dirname(PREV), exist_ok=True); shutil.copy2(F, PREV)
+tmp = F + ".tmp"; open(tmp, "w").write(new); shutil.copymode(F, tmp); os.replace(tmp, F)
+if subprocess.run(["docker", "inspect", "-f", "{{.State.Running}}", "velocity"], capture_output=True, text=True).stdout.strip() != "true":
+    print("OK (velocity parado: lo leerá al arrancar)"); sys.exit(0)
+t0 = time.time(); subprocess.run(["timeout", "5", "sh", "-c", "printf 'velocity reload\\n' > %s/.console" % V], check=True)
+for _ in range(20):
+    time.sleep(0.5)
+    r = subprocess.run(["docker", "logs", "--since", "%ds" % (int(time.time() - t0) + 2), "velocity"], capture_output=True, text=True)
+    if "successfully reloaded" in r.stdout + r.stderr: print("OK recargado (%d servidores)" % len(want)); sys.exit(0)
+    if re.search(r"(?i)unable to reload", r.stdout + r.stderr):
+        shutil.copy2(PREV, F); print("ERROR: Velocity no aceptó la config; restaurada la anterior"); sys.exit(1)
+print("ERROR sin confirmación del reload"); sys.exit(1)

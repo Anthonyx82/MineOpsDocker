@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""ptero-autodns — publica cada servidor de Minecraft de Pterodactyl SIN abrir puertos (ejecutar cada minuto):
+  1) Velocity: <slug>.<MC_DOMAIN> -> 172.24.0.1:<puerto>   (con velocity-ptero-sync, en este mismo equipo)
+  2) Cloudflare (opcional, si CF_API_TOKEN): CNAME <slug>.<MC_DOMAIN> -> <MC_DOMAIN>, solo DNS. Solo toca registros con
+     comentario "ptero-autodns" y borra los de servidores eliminados.
+slug = nombre del servidor en minúsculas, sin acentos, [a-z0-9-].   Uso: ptero-autodns [--list|--dry-run]
+Necesita en .env: PANEL_DOMAIN, PTERO_API_KEY (clave de API de aplicación), MC_DOMAIN y opcionalmente CF_API_TOKEN."""
+import json, os, re, subprocess, sys, unicodedata, urllib.error, urllib.parse, urllib.request
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import _env
+E = _env.load(); ZONE = E.get("MC_DOMAIN", "example.com"); TAG = "ptero-autodns"
+PANEL = "https://%s/api/application" % E.get("PANEL_DOMAIN", "panel.example.com"); KEY = E.get("PTERO_API_KEY", "")
+PMIN, PMAX = int(E.get("PTERO_PORT_MIN", 25580)), int(E.get("PTERO_PORT_MAX", 25609)); CF = E.get("CF_API_TOKEN", "")
+RESERVED = {"panel", "wings", "wing", "mapa", "map", "dynmap", "www", "mail", "api", "status"}
+PROXY_OK = {"Paper", "Purpur", "Fabric"}; DRY = "--dry-run" in sys.argv
+SYNC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "velocity-ptero-sync")
+def http(url, tok, method="GET", body=None):
+    req = urllib.request.Request(url, method=method, data=json.dumps(body).encode() if body is not None else None,
+          headers={"Authorization": "Bearer " + tok, "Accept": "application/json", "Content-Type": "application/json", "User-Agent": "mineops/1.0"})
+    with urllib.request.urlopen(req, timeout=20) as r: return json.load(r)
+def tg(t):
+    if not E.get("TELEGRAM_BOT_TOKEN"): return
+    try: urllib.request.urlopen("https://api.telegram.org/bot%s/sendMessage" % E["TELEGRAM_BOT_TOKEN"],
+            data=urllib.parse.urlencode({"chat_id": E.get("TELEGRAM_CHAT_ID", ""), "text": t}).encode(), timeout=10)
+    except Exception: pass
+def slugify(n):
+    s = re.sub(r"[^a-z0-9]+", "-", unicodedata.normalize("NFKD", n).encode("ascii", "ignore").decode().lower()).strip("-")
+    return s[:40].strip("-") or "servidor"
+def main():
+    if not KEY: sys.exit("Falta PTERO_API_KEY en .env (panel → Admin → Application API → Create, permiso Read en Servers, Nests, Eggs, Allocations)")
+    servers, page = [], 1
+    while True:
+        d = http(PANEL + "/servers?include=allocations,egg,nest&per_page=100&page=%d" % page, KEY); servers += d["data"]
+        if page >= d["meta"]["pagination"]["total_pages"]: break
+        page += 1
+    want, info, used = {}, {}, set()
+    for s in sorted(servers, key=lambda x: x["attributes"]["id"]):
+        a = s["attributes"]; rel = a.get("relationships", {})
+        if "minecraft" not in (rel.get("nest", {}).get("attributes", {}) or {}).get("name", "").lower(): continue
+        m = next((x["attributes"] for x in rel.get("allocations", {}).get("data", []) if x["attributes"]["id"] == a["allocation"]), None)
+        if not m or not (PMIN <= m["port"] <= PMAX): continue
+        slug = slugify(a["name"])
+        if slug in RESERVED or slug in used: slug = "%s-%d" % (slug, a["id"])
+        used.add(slug); want[slug] = m["port"]; info[slug] = {"name": a["name"], "egg": (rel.get("egg", {}).get("attributes", {}) or {}).get("name", "?")}
+    if "--list" in sys.argv:
+        for k, v in want.items(): print("%-34s -> 172.24.0.1:%d  (%s, %s)" % (k + "." + ZONE, v, info[k]["name"], info[k]["egg"]))
+        return
+    if not DRY:
+        r = subprocess.run([sys.executable, SYNC], input=json.dumps(want), capture_output=True, text=True, timeout=60)
+        res = (r.stdout + r.stderr).strip().splitlines()[-1:] or ["sin respuesta"]
+        if r.returncode: print("Velocity:", res[0]); tg("❌ ptero-autodns: Velocity no aceptó los cambios (%s)" % res[0]); sys.exit(1)
+        if not res[0].startswith("SIN"): print("Velocity:", res[0])
+    if not CF: return
+    z = http("https://api.cloudflare.com/client/v4/zones?name=" + ZONE, CF)["result"][0]["id"]
+    base = "https://api.cloudflare.com/client/v4/zones/%s/dns_records" % z; have = {}
+    for r in http(base + "?per_page=500", CF)["result"]:
+        if (r.get("comment") or "") == TAG: have.setdefault(r["name"], []).append(r)
+    for slug in want:
+        name = "%s.%s" % (slug, ZONE); recs = have.pop(name, [])
+        ok = [r for r in recs if r["type"] == "CNAME" and r["content"] == ZONE and not r.get("proxied")]
+        for r in recs:
+            if r not in ok[:1] and not DRY: http(base + "/" + r["id"], CF, "DELETE")
+        if ok: continue
+        print("CREO CNAME", name)
+        if DRY: continue
+        http(base, CF, "POST", {"type": "CNAME", "name": name, "content": ZONE, "proxied": False, "ttl": 120, "comment": TAG})
+        aviso = "" if info[slug]["egg"] in PROXY_OK else " ⚠ Tipo %s: detrás de Velocity necesita un mod de proxy." % info[slug]["egg"]
+        tg("🎮 Servidor «%s» publicado: entra con %s.%s" % (info[slug]["name"], name, aviso))
+    for name, recs in have.items():
+        print("BORRO", name)
+        if not DRY:
+            for r in recs: http(base + "/" + r["id"], CF, "DELETE")
+            tg("🗑 Retirado %s (el servidor ya no existe en el panel)." % name)
+if __name__ == "__main__":
+    try: main()
+    except urllib.error.HTTPError as e: print("HTTP", e.code, e.read()[:300].decode(errors="replace")); sys.exit(1)
