@@ -15,7 +15,7 @@
 <rect x="510" y="290" width="170" height="70" rx="10" fill="#f1ecff" stroke="#7a5cff" stroke-width="2"/><text x="595" y="320" text-anchor="middle" font-size="14" font-weight="700">Panel Pterodactyl</text><text x="595" y="340" text-anchor="middle" font-size="11">+ MariaDB + Redis</text>
 <rect x="700" y="290" width="170" height="70" rx="10" fill="#f1ecff" stroke="#7a5cff" stroke-width="2"/><text x="785" y="320" text-anchor="middle" font-size="14" font-weight="700">Wings</text><text x="785" y="340" text-anchor="middle" font-size="11">crea los contenedores</text>
 <rect x="510" y="390" width="360" height="60" rx="10" fill="#e9f8f5" stroke="#1aa58a" stroke-width="2"/><text x="690" y="416" text-anchor="middle" font-size="14" font-weight="700">Mapa Dynmap (nginx)</text><text x="690" y="436" text-anchor="middle" font-size="11">en vivo · o mapa guardado con el servidor apagado</text>
-<g stroke="#555" stroke-width="2" fill="none" marker-end="url(#a)"><path d="M200,110H258"/><path d="M450,110H528"/><path d="M200,370H258"/><path d="M450,355H508"/><path d="M450,385Q480,300 698,320"/><path d="M450,395L508,415"/><path d="M785,290V232"/></g>
+<g stroke="#555" stroke-width="2" fill="none" marker-end="url(#a)"><path d="M200,110H258"/><path d="M450,110H528"/><path d="M200,370H258"/><path d="M450,355H508"/><path d="M450,392C600,382 700,378 785,363"/><path d="M450,395L508,415"/><path d="M785,290V232"/></g>
 <text x="230" y="102" text-anchor="middle" font-size="11" fill="#555">TCP</text>
 <text x="450" y="490" text-anchor="middle" font-size="13" fill="#444">Un solo puerto abierto para el juego (25565) y el 80/443 de Traefik · github.com/Anthonyx82/MineOpsDocker</text>
 </svg>
